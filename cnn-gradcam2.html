@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CNN ヒートマップ 体験ツール</title>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@3.18.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/mobilenet@2.1.0/dist/mobilenet.min.js"></script>
+<style>
+  :root {
+    --bg:#0d0f14; --surface:#161920; --surface2:#1e2230;
+    --border:#2a2f42; --accent:#4f8eff; --accent2:#a259ff;
+    --green:#3dd68c; --text:#e8eaf2; --muted:#6b7494; --radius:12px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);font-family:'Segoe UI',system-ui,sans-serif;min-height:100vh;padding:24px 16px 48px}
+  header{text-align:center;margin-bottom:28px}
+  .badge{display:inline-block;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;font-size:11px;font-weight:700;letter-spacing:2px;text-transform:uppercase;padding:4px 12px;border-radius:20px;margin-bottom:10px}
+  h1{font-size:clamp(20px,5vw,32px);font-weight:800;background:linear-gradient(135deg,#fff 40%,var(--accent));-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;line-height:1.2;margin-bottom:6px}
+  header p{color:var(--muted);font-size:13px;max-width:520px;margin:0 auto;line-height:1.6}
+  .layout{display:grid;grid-template-columns:1fr 1fr;gap:16px;max-width:980px;margin:0 auto}
+  @media(max-width:700px){.layout{grid-template-columns:1fr}}
+  .card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:20px}
+  .card-title{font-size:12px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;color:var(--muted);margin-bottom:14px}
+  #drop-zone{border:2px dashed var(--border);border-radius:var(--radius);padding:24px 16px;text-align:center;cursor:pointer;transition:.2s}
+  #drop-zone:hover,#drop-zone.drag-over{border-color:var(--accent);background:rgba(79,142,255,.06)}
+  #drop-zone svg{margin-bottom:8px;opacity:.5}
+  #drop-zone p{color:var(--muted);font-size:13px;line-height:1.6}
+  #drop-zone strong{color:var(--text)}
+  input[type=file]{display:none}
+  .btn-row{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+  button{flex:1;background:var(--surface2);border:1px solid var(--border);color:var(--text);font-size:13px;font-weight:600;padding:10px 14px;border-radius:8px;cursor:pointer;transition:.15s;min-width:90px}
+  button:hover{background:var(--border)}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  button.primary:hover{background:#3a7aee}
+  button:disabled{opacity:.4;cursor:not-allowed}
+  #preview-canvas{width:100%;border-radius:8px;display:none;margin-top:14px;background:#111}
+  #snap-canvas{display:none}
+  #status{text-align:center;padding:10px;font-size:13px;color:var(--muted);min-height:36px;margin-top:6px;line-height:1.5}
+  .spinner{display:inline-block;width:13px;height:13px;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .7s linear infinite;vertical-align:middle;margin-right:5px}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .top1{display:flex;align-items:center;gap:12px;background:var(--surface2);border-radius:var(--radius);padding:14px;margin-bottom:12px}
+  .top1-icon{font-size:28px;width:48px;height:48px;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,var(--accent),var(--accent2));border-radius:10px;flex-shrink:0}
+  .top1-label{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:1px}
+  .top1-name{font-size:18px;font-weight:800;margin:2px 0}
+  .top1-conf{font-size:13px;color:var(--green);font-weight:600}
+  .bar-list{display:flex;flex-direction:column;gap:8px;margin-bottom:16px}
+  .bar-head{display:flex;justify-content:space-between;font-size:12px;margin-bottom:3px}
+  .bar-name{color:var(--text);font-weight:500;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
+  .bar-name:hover{color:var(--accent)}
+  .bar-pct{color:var(--muted)}
+  .bar-track{height:7px;background:var(--surface2);border-radius:4px;overflow:hidden}
+  .bar-fill{height:100%;border-radius:4px;background:linear-gradient(90deg,var(--accent),var(--accent2));transition:width .6s ease;width:0}
+  .search-hint{font-size:11px;color:var(--muted);margin-bottom:12px}
+  .gradcam-area{grid-column:1/-1}
+  .cam-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:4px}
+  @media(max-width:600px){.cam-grid{grid-template-columns:1fr}}
+  .cam-item{background:var(--surface2);border-radius:var(--radius);padding:12px;text-align:center}
+  .cam-item canvas{width:100%;border-radius:8px;margin-bottom:8px}
+  .cam-label{font-size:12px;font-weight:700;color:var(--text);margin-bottom:4px}
+  .cam-desc{font-size:11px;color:var(--muted);line-height:1.5}
+  .legend{display:flex;align-items:center;gap:8px;margin-top:12px}
+  .legend-bar{flex:1;height:12px;border-radius:6px;background:linear-gradient(90deg,#000080,#0000ff,#00ffff,#00ff00,#ffff00,#ff0000)}
+  .legend-label{font-size:11px;color:var(--muted);white-space:nowrap}
+  .explain-box{background:var(--surface2);border-radius:var(--radius);padding:14px;margin-top:12px;font-size:12px;color:var(--muted);line-height:1.8}
+  .explain-box strong{color:var(--text)}
+  .log-box{background:#0a0c10;border:1px solid var(--border);border-radius:8px;padding:10px;font-size:11px;color:var(--muted);font-family:monospace;max-height:72px;overflow-y:auto;margin-top:8px;line-height:1.6}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="badge">Heatmap Lab</div>
+  <h1>CNNはどこを見て判断するのか</h1>
+  <p>AIが画像のどの部分を根拠に判断しているかをヒートマップで可視化します<br>
+  <small style="color:var(--muted)">※ブラウザ内で完全動作・APIキー不要・インストール不要</small></p>
+</header>
+
+<div class="layout">
+
+  <!-- 左：入力 -->
+  <div class="card">
+    <div class="card-title">画像を入力する</div>
+    <div id="drop-zone" onclick="document.getElementById('file-input').click()">
+      <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+        <rect x="3" y="3" width="18" height="18" rx="3"/>
+        <circle cx="8.5" cy="8.5" r="1.5"/>
+        <path d="M21 15l-5-5L5 21"/>
+      </svg>
+      <p><strong>クリックして画像を選択</strong><br>または画像をここにドラッグ＆ドロップ<br>
+      <small>犬・鳥・車など形がはっきりしたものが分かりやすい</small></p>
+    </div>
+    <input type="file" id="file-input" accept="image/*" onchange="loadFile(event)">
+    <div class="btn-row">
+      <button onclick="document.getElementById('file-input').click()">📁 ファイル選択</button>
+      <button class="primary" id="predict-btn" onclick="runAll()" disabled>🔍 認識 + ヒートマップ生成</button>
+    </div>
+    <canvas id="preview-canvas"></canvas>
+    <canvas id="snap-canvas" width="224" height="224"></canvas>
+    <div id="status">モデルを読み込んでいます…</div>
+    <div class="log-box" id="log-box"></div>
+  </div>
+
+  <!-- 右：認識結果 -->
+  <div class="card" id="result-section" style="display:none">
+    <div class="card-title">認識結果</div>
+    <div class="top1">
+      <div class="top1-icon">🤖</div>
+      <div>
+        <div class="top1-label">最も可能性が高い</div>
+        <div class="top1-name" id="top1-name">—</div>
+        <div class="top1-conf" id="top1-conf">—</div>
+      </div>
+    </div>
+    <div class="search-hint">💡 クラス名をクリックするとGoogle画像検索で教師データを確認できます</div>
+    <div class="bar-list" id="bar-list"></div>
+  </div>
+
+  <!-- 下：ヒートマップ -->
+  <div class="card gradcam-area" id="heatmap-section" style="display:none">
+    <div class="card-title">ヒートマップ：AIが「どこを見て」判断したか</div>
+    <div class="cam-grid">
+      <div class="cam-item">
+        <canvas id="cam-original" width="224" height="224"></canvas>
+        <div class="cam-label">① 元画像</div>
+        <div class="cam-desc">入力画像（224×224）</div>
+      </div>
+      <div class="cam-item">
+        <canvas id="cam-heatmap" width="224" height="224"></canvas>
+        <div class="cam-label">② 感度マップ</div>
+        <div class="cam-desc">赤いほど判断に強く影響した領域</div>
+      </div>
+      <div class="cam-item">
+        <canvas id="cam-overlay" width="224" height="224"></canvas>
+        <div class="cam-label">③ 重ね合わせ</div>
+        <div class="cam-desc">元画像 + 感度マップ</div>
+      </div>
+    </div>
+    <div class="legend">
+      <span class="legend-label">影響小（青）</span>
+      <div class="legend-bar"></div>
+      <span class="legend-label">影響大（赤）</span>
+    </div>
+    <div class="explain-box" id="explain-box"></div>
+  </div>
+
+</div>
+
+<script>
+// ─── グローバル ───────────────────────────
+let mnModel = null;   // mobilenet ライブラリのモデル（認識用）
+let inputImage = null;
+
+// ─── モデル読み込み（cnn-tool.htmlと同じ方式） ──
+(async () => {
+  try {
+    log('TF.js: ' + tf.version.tfjs);
+    setStatus('モデルを読み込んでいます… (初回は30秒ほどかかります)', 'muted');
+    mnModel = await mobilenet.load({ version: 2, alpha: 1.0 });
+    log('mobilenet 読み込み完了');
+    // ウォームアップ
+    const dummy = document.createElement('canvas');
+    dummy.width = dummy.height = 224;
+    await mnModel.classify(dummy, 1);
+    log('ウォームアップ完了');
+    setStatus('✅ 準備完了！画像を選んで「認識 + ヒートマップ生成」を押してください', 'green');
+  } catch(e) {
+    log('エラー: ' + e.message);
+    setStatus('⚠️ モデルの読み込みに失敗しました。ページを再読み込みしてください。', 'warn');
+  }
+})();
+
+// ─── ファイル読み込み ────────────────────
+function loadFile(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const img = new Image();
+  img.onload = () => {
+    inputImage = img;
+    drawPreview(img);
+    document.getElementById('predict-btn').disabled = !mnModel;
+    document.getElementById('result-section').style.display = 'none';
+    document.getElementById('heatmap-section').style.display = 'none';
+    setStatus('画像を読み込みました。「認識 + ヒートマップ生成」を押してください', 'muted');
+  };
+  img.src = URL.createObjectURL(file);
+}
+
+function drawPreview(src) {
+  const canvas = document.getElementById('preview-canvas');
+  const maxW = canvas.parentElement.clientWidth;
+  const scale = Math.min(maxW / src.width, 260 / src.height, 1);
+  canvas.width  = Math.round(src.width  * scale);
+  canvas.height = Math.round(src.height * scale);
+  canvas.style.display = 'block';
+  canvas.getContext('2d').drawImage(src, 0, 0, canvas.width, canvas.height);
+  // 224×224 スナップ
+  const snap = document.getElementById('snap-canvas');
+  snap.getContext('2d').drawImage(src, 0, 0, 224, 224);
+}
+
+// ─── メイン処理 ─────────────────────────
+async function runAll() {
+  if (!mnModel || !inputImage) return;
+  setBusy(true);
+  setStatus('<span class="spinner"></span>認識中…', 'muted');
+
+  const snap = document.getElementById('snap-canvas');
+
+  try {
+    // ① 認識（cnn-tool.htmlと同じ mobilenet.classify を使用）
+    const preds = await mnModel.classify(snap, 5);
+    showResults(preds);
+    log('認識: ' + preds[0].className.split(',')[0] + ' (' + (preds[0].probability*100).toFixed(1) + '%)');
+
+    // ② Occlusion感度マップ
+    setStatus('<span class="spinner"></span>ヒートマップ計算中… (30秒〜1分ほどかかります)', 'muted');
+    log('ヒートマップ計算中...');
+    const topClassName = preds[0].className;
+    const camData = await occlusionMap(snap, topClassName);
+    drawHeatmap(snap, camData);
+    generateExplanation(camData, preds[0]);
+    document.getElementById('heatmap-section').style.display = 'block';
+    log('完了');
+    setStatus('✅ 完了！', 'green');
+
+  } catch(e) {
+    console.error(e);
+    log('エラー: ' + e.message);
+    setStatus('⚠️ エラー: ' + e.message, 'warn');
+  }
+  setBusy(false);
+}
+
+// ─── 認識結果表示 ───────────────────────
+function showResults(preds) {
+  document.getElementById('result-section').style.display = 'block';
+  const top = preds[0];
+  const topName = top.className.split(',')[0];
+  document.getElementById('top1-name').textContent = topName;
+  document.getElementById('top1-conf').textContent = '確信度 ' + (top.probability*100).toFixed(1) + '%';
+
+  const list = document.getElementById('bar-list');
+  list.innerHTML = '';
+  preds.forEach((p, i) => {
+    const pct  = (p.probability*100).toFixed(1);
+    const name = p.className.split(',')[0];
+    const div  = document.createElement('div');
+    div.innerHTML = `
+      <div class="bar-head">
+        <span class="bar-name" onclick="searchImageNet('${name}')" title="クリックでGoogle画像検索">${i+1}. ${name} 🔎</span>
+        <span class="bar-pct">${pct}%</span>
+      </div>
+      <div class="bar-track"><div class="bar-fill" data-w="${pct}"></div></div>`;
+    list.appendChild(div);
+  });
+  requestAnimationFrame(() => {
+    document.querySelectorAll('.bar-fill').forEach(el => { el.style.width = el.dataset.w + '%'; });
+  });
+}
+
+function searchImageNet(name) {
+  window.open('https://www.google.com/search?tbm=isch&q=ImageNet+' + encodeURIComponent(name), '_blank');
+}
+
+// ─── Occlusion感度マップ ─────────────────
+// mobilenet.classify を使うので認識結果と完全に一致する
+async function occlusionMap(snapCanvas, targetClassName) {
+  const GRID = 7;
+  const cellW = 224 / GRID, cellH = 224 / GRID;
+
+  // ベーススコア取得
+  const baseScore = await getScore(snapCanvas, targetClassName);
+  log('ベーススコア: ' + baseScore.toFixed(4));
+
+  const tmp = document.createElement('canvas');
+  tmp.width = tmp.height = 224;
+  const tmpCtx = tmp.getContext('2d');
+  const sensitivity = [];
+
+  for (let gy = 0; gy < GRID; gy++) {
+    const row = [];
+    for (let gx = 0; gx < GRID; gx++) {
+      tmpCtx.drawImage(snapCanvas, 0, 0);
+      tmpCtx.fillStyle = 'rgb(128,128,128)';
+      tmpCtx.fillRect(gx*cellW, gy*cellH, cellW, cellH);
+      const score = await getScore(tmp, targetClassName);
+      row.push(Math.max(0, baseScore - score));
+    }
+    sensitivity.push(row);
+    log('ヒートマップ行 ' + (gy+1) + '/' + GRID + ' 完了');
+  }
+
+  // 正規化
+  const flat = sensitivity.flat();
+  const mn = Math.min(...flat), mx = Math.max(...flat);
+  return sensitivity.map(r => r.map(v => (v-mn)/(mx-mn+1e-7)));
+}
+
+// mobilenet.classify でスコア取得（認識と同一モデル・同一処理）
+async function getScore(canvas, targetClassName) {
+  const preds = await mnModel.classify(canvas, 10);
+  const hit = preds.find(p => p.className === targetClassName);
+  return hit ? hit.probability : 0;
+}
+
+// ─── ヒートマップ描画 ───────────────────
+function drawHeatmap(snapCanvas, camData) {
+  const H = camData.length, W = camData[0].length, S = 224;
+
+  // ① 元画像
+  document.getElementById('cam-original').getContext('2d').drawImage(snapCanvas, 0, 0, S, S);
+
+  // ② 感度マップ（jetカラー + バイリニア補間）
+  const hm    = document.getElementById('cam-heatmap');
+  const hmCtx = hm.getContext('2d');
+  const hmImg = hmCtx.createImageData(S, S);
+
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      const gy = (y/S)*(H-1), gx = (x/S)*(W-1);
+      const gy0 = Math.floor(gy), gy1 = Math.min(gy0+1, H-1);
+      const gx0 = Math.floor(gx), gx1 = Math.min(gx0+1, W-1);
+      const dy = gy-gy0, dx = gx-gx0;
+      const v = camData[gy0][gx0]*(1-dy)*(1-dx) + camData[gy1][gx0]*dy*(1-dx)
+              + camData[gy0][gx1]*(1-dy)*dx     + camData[gy1][gx1]*dy*dx;
+      const [r,g,b] = jet(v);
+      const i = (y*S+x)*4;
+      hmImg.data[i]=r; hmImg.data[i+1]=g; hmImg.data[i+2]=b; hmImg.data[i+3]=255;
+    }
+  }
+  hmCtx.putImageData(hmImg, 0, 0);
+
+  // ③ 重ね合わせ
+  const ov = document.getElementById('cam-overlay').getContext('2d');
+  ov.drawImage(snapCanvas, 0, 0, S, S);
+  ov.globalAlpha = 0.55;
+  ov.drawImage(hm, 0, 0, S, S);
+  ov.globalAlpha = 1.0;
+}
+
+function jet(t) {
+  return [
+    cl(Math.round(255*(1.5-Math.abs(4*t-3)))),
+    cl(Math.round(255*(1.5-Math.abs(4*t-2)))),
+    cl(Math.round(255*(1.5-Math.abs(4*t-1))))
+  ];
+}
+function cl(v){ return Math.max(0, Math.min(255, v)); }
+
+// ─── 説明文 ─────────────────────────────
+function generateExplanation(camData, topPred) {
+  const H = camData.length, W = camData[0].length;
+  let sx=0,sy=0,tot=0,mx=0;
+  camData.forEach((row,y) => row.forEach((v,x) => {
+    if(v>mx) mx=v;
+    if(v>0.5){ sx+=x; sy+=y; tot+=v; }
+  }));
+  let pos='画像全体';
+  if(tot>0){
+    const cx=sx/tot/W, cy=sy/tot/H;
+    pos=(cy<0.4?'上部':cy>0.6?'下部':'中央')+'・'+(cx<0.4?'左側':cx>0.6?'右側':'中央付近');
+  }
+  const conc = mx>0.8?'特定の部位に集中して':mx>0.5?'ある程度絞って':'広い範囲を参考にして';
+  const name = topPred.className.split(',')[0];
+  document.getElementById('explain-box').innerHTML = `
+    <strong>💡 読み方：</strong>
+    モデルは画像の<strong>「${pos}」</strong>を${conc}見て、
+    「<strong>${name}</strong>（確信度 ${(topPred.probability*100).toFixed(1)}%）」と判断しました。<br><br>
+    <strong>赤い領域が対象物と一致</strong> → 正しい根拠での判断。<br>
+    <strong>赤い領域が背景に集中</strong> → 背景パターンで判断している可能性（過学習の証拠）。`;
+}
+
+// ─── UI utils ───────────────────────────
+function setStatus(html, type) {
+  const el = document.getElementById('status');
+  el.innerHTML = html;
+  el.style.color = type==='green'?'var(--green)':type==='warn'?'#f87171':'var(--muted)';
+}
+function setBusy(b){ document.getElementById('predict-btn').disabled = b; }
+function log(msg){
+  const box = document.getElementById('log-box');
+  box.innerHTML += msg + '<br>';
+  box.scrollTop = box.scrollHeight;
+}
+
+// ─── ドラッグ＆ドロップ ──────────────────
+const dz = document.getElementById('drop-zone');
+dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('drag-over'); });
+dz.addEventListener('dragleave', () => dz.classList.remove('drag-over'));
+dz.addEventListener('drop', e => {
+  e.preventDefault(); dz.classList.remove('drag-over');
+  const file = e.dataTransfer.files[0];
+  if (file && file.type.startsWith('image/')) loadFile({ target:{ files:[file] } });
+});
+</script>
+</body>
+</html>
